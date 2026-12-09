@@ -24,7 +24,6 @@ CHAT_ID_FILE = "my_chat_id.txt"
 
 BRAND_NAME = "NewzYatri.com"
 
-# Reach-Optimized Daily Mix (16 High-Engagement Posts/Day)
 DAILY_SINGLE_LIMIT = 6      # Trending News Cards
 DAILY_QUOTE_LIMIT = 4       # Famous Personality Statement Cards
 DAILY_CAROUSEL_LIMIT = 4    # 4-Slide Explainer Carousels
@@ -33,13 +32,13 @@ DAILY_MEME_LIMIT = 2        # Hinglish Relatable News Memes
 ACTIVE_START_HOUR = 7
 ACTIVE_END_HOUR = 23
 
-MQUOTE_HOURS = [10, 14, 18, 22]      # 4 Statement Cards at 10 AM, 2 PM, 6 PM, 10 PM
-CAROUSEL_HOURS = [9, 13, 17, 21]    # 4 Carousels at 9 AM, 1 PM, 5 PM, 9 PM
-MEME_HOURS = [12, 20]               # 2 Hinglish News Memes at 12 PM & 8 PM
+MIN_SINGLE_GAP_MINS = 120
+QUOTE_HOURS = [10, 14, 18, 22]
+CAROUSEL_HOURS = [9, 13, 17, 21]
+MEME_HOURS = [12, 20]
 
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 
-# 1. Custom High-Engagement Topics
 CUSTOM_FOCUS_TOPICS = [
     "India Trending & Viral National Debates",
     "Middle Class Money, Tax, RBI, Stock Market & Economy",
@@ -49,22 +48,11 @@ CUSTOM_FOCUS_TOPICS = [
     "Major Govt Policies, Railways, Automobiles & EVs"
 ]
 
-# 2. Famous Personalities Watchlist
 PERSONALITY_WATCHLIST = [
-    "Narendra Modi",
-    "S Jaishankar",
-    "Virat Kohli",
-    "Rohit Sharma",
-    "Anand Mahindra",
-    "Elon Musk",
-    "Sundar Pichai",
-    "Nitin Gadkari",
-    "Yogi Adityanath",
-    "Rahul Gandhi",
-    "Ratan Tata",
-    "Nikhil Kamath",
-    "Shah Rukh Khan",
-    "MS Dhoni"
+    "Narendra Modi", "S Jaishankar", "Virat Kohli", "Rohit Sharma",
+    "Anand Mahindra", "Elon Musk", "Sundar Pichai", "Nitin Gadkari",
+    "Yogi Adityanath", "Rahul Gandhi", "Ratan Tata", "Nikhil Kamath",
+    "Shah Rukh Khan", "MS Dhoni"
 ]
 
 GOOGLE_NEWS_FEEDS = [
@@ -85,7 +73,6 @@ os.makedirs(TEMP_DIR, exist_ok=True)
 
 client = genai.Client(api_key=GEMINI_API_KEY)
 
-# ================= STATE & QUOTA TRACKING =================
 def load_state():
     today_str = datetime.datetime.now(IST).date().isoformat()
     default_state = {
@@ -139,7 +126,6 @@ def send_telegram_alert(text, photo_path=None):
     except Exception as e:
         print(f"Telegram alert warning: {e}")
 
-# ================= GEMINI AUTO-MODEL FALLBACK =================
 def get_flash_models():
     preferred = ["gemini-3.8-flash", "gemini-3.8-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash"]
     try:
@@ -171,7 +157,6 @@ def call_gemini_json(prompt):
         time.sleep(4 * (attempt + 1))
     raise last_err
 
-# ================= 1. LIVE INDIA TRENDS & NEWS FETCHER =================
 def fetch_google_news_candidates(posted_hashes):
     candidates = []
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
@@ -285,7 +270,6 @@ def rank_high_engagement_stories(candidates):
         print(f"Topic ranking fallback: {e}")
     return sample[:8]
 
-# ================= 2. STRICT PHOTO EXTRACTOR (NEVER BLANK/TEXT-ONLY) =================
 def try_download_valid_image(img_url, out_path, headers, min_w=450, min_h=300):
     if not img_url or any(bad in img_url.lower() for bad in ("gstatic.com", "googleusercontent.com", "logo", "favicon", "default", "placeholder", ".svg")):
         return False
@@ -349,7 +333,6 @@ def fetch_news_photo(queries, save_name, article_url=None, trend_pic=None, min_w
 
     return None
 
-# ================= 3. AI SCRIPTS (NEWS, QUOTES, CAROUSELS & HINGLISH MEMES) =================
 def build_single_news_data(news_item):
     prompt = f"""
     You are the chief social media editor for '{BRAND_NAME}' (an Indian digital news page).
@@ -444,7 +427,6 @@ def build_hinglish_meme_data(news_item):
     """
     return call_gemini_json(prompt)
 
-# ================= 4. HTML RENDERERS (NEWS + QUOTE + HINGLISH SPLIT MEME) =================
 def render_news_card_html(bg_img_path, tag, headline_html, subtext, out_filename, slide_indicator=""):
     W, H = 1080, 1350
     img_uri = f"file:///{bg_img_path.replace(os.sep, '/')}"
@@ -731,7 +713,6 @@ def render_hinglish_meme_html(news_img_path, reaction_img_path, top_caption, min
         browser.close()
     return final_img
 
-# ================= 5. MAIN AUTOMATION CYCLE =================
 def run_news_cycle():
     now = datetime.datetime.now(IST)
     if not (ACTIVE_START_HOUR <= now.hour < ACTIVE_END_HOUR):
@@ -763,7 +744,6 @@ def run_news_cycle():
         print(f"Quota paced ({state['single_count']}/{DAILY_SINGLE_LIMIT} news, {state['quote_count']}/{DAILY_QUOTE_LIMIT} quotes, {state['meme_count']}/{DAILY_MEME_LIMIT} memes, {state['carousel_count']}/{DAILY_CAROUSEL_LIMIT} carousels).")
         return
 
-    # 1. Famous Personality Statement Card
     if need_quote:
         q_candidates = fetch_personality_statement_candidates(state["posted_hashes"])
         for story in q_candidates[:6]:
@@ -808,14 +788,12 @@ def run_news_cycle():
             except Exception as e:
                 print(f"Quote generation error: {e}")
 
-    # Fetch & rank trending news for Carousels, Memes & Single News Cards
     if need_carousel or need_meme or need_single:
         raw_candidates = fetch_google_news_candidates(state["posted_hashes"])
         candidates = rank_high_engagement_stories(raw_candidates) if raw_candidates else []
     else:
         candidates = []
 
-    # 2. Hinglish News Meme Card
     if need_meme and candidates:
         for story in list(candidates):
             print(f"Checking Hinglish Meme candidate: {story['title']}")
@@ -867,7 +845,6 @@ def run_news_cycle():
             except Exception as e:
                 print(f"Meme generation error: {e}")
 
-    # 3. 4-Slide Trending Carousel
     if need_carousel and candidates:
         for story in list(candidates):
             print(f"Building 4-Slide Carousel: {story['title']}")
@@ -922,7 +899,6 @@ def run_news_cycle():
             except Exception as e:
                 print(f"Carousel generation error: {e}")
 
-    # 4. Single Trending News Post
     if need_single and candidates:
         for story in list(candidates):
             print(f"Building Single News Post: {story['title']}")
