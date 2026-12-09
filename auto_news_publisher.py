@@ -33,10 +33,11 @@ DAILY_MEME_LIMIT = 2        # Hinglish Relatable News Memes
 ACTIVE_START_HOUR = 7
 ACTIVE_END_HOUR = 23
 
-MIN_SINGLE_GAP_MINS = 120
-QUOTE_HOURS = [10, 14, 18, 22]      # 4 Statement Cards at 10 AM, 2 PM, 6 PM, 10 PM
+MQUOTE_HOURS = [10, 14, 18, 22]      # 4 Statement Cards at 10 AM, 2 PM, 6 PM, 10 PM
 CAROUSEL_HOURS = [9, 13, 17, 21]    # 4 Carousels at 9 AM, 1 PM, 5 PM, 9 PM
 MEME_HOURS = [12, 20]               # 2 Hinglish News Memes at 12 PM & 8 PM
+
+IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 
 # 1. Custom High-Engagement Topics
 CUSTOM_FOCUS_TOPICS = [
@@ -77,18 +78,16 @@ GOOGLE_NEWS_FEEDS = [
 
 OUTPUT_DIR = "output_news"
 TEMP_DIR = "temp_news"
-MEME_TEMPLATES_DIR = "meme_templates"
 STATE_FILE = "news_auto_state.json"
 
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 os.makedirs(TEMP_DIR, exist_ok=True)
-os.makedirs(MEME_TEMPLATES_DIR, exist_ok=True)
 
 client = genai.Client(api_key=GEMINI_API_KEY)
 
 # ================= STATE & QUOTA TRACKING =================
 def load_state():
-    today_str = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30))).date().isoformat()
+    today_str = datetime.datetime.now(IST).date().isoformat()
     default_state = {
         "date": today_str,
         "single_count": 0,
@@ -123,14 +122,13 @@ def save_state(state):
         json.dump(state, f, indent=2)
 
 def send_telegram_alert(text, photo_path=None):
-    env_cid = os.environ.get('TELEGRAM_CHAT_ID', '').strip()
-    if not env_cid and not os.path.exists(CHAT_ID_FILE):
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    if not chat_id and os.path.exists(CHAT_ID_FILE):
+        with open(CHAT_ID_FILE, "r", encoding="utf-8") as f:
+            chat_id = f.read().strip()
+    if not chat_id or not TELEGRAM_BOT_TOKEN:
         return
     try:
-        if env_cid:`n            chat_id = env_cid`n        else:`n            with open(CHAT_ID_FILE, "r") as f:
-                chat_id = f.read().strip()
-        if not chat_id:
-            return
         if photo_path and os.path.exists(photo_path):
             url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendPhoto"
             with open(photo_path, "rb") as img:
@@ -325,7 +323,6 @@ def extract_article_og_image(article_url, out_path):
     return False
 
 def fetch_news_photo(queries, save_name, article_url=None, trend_pic=None, min_w=450, min_h=300):
-    """Returns image path ONLY if a real photo is found; returns None if all fail."""
     out_path = os.path.abspath(os.path.join(TEMP_DIR, save_name))
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
 
@@ -433,15 +430,14 @@ def build_hinglish_meme_data(news_item):
 
     LANGUAGE RULE:
     - Write "meme_top_caption" and "fb_caption" in natural everyday conversational HINGLISH (Hindi written in Roman/English script, just like young Indians chat on WhatsApp/Instagram).
-    - Example style: "Shaadi ki date fix karne ke baad gold ka rate dekhte hue middle-class Papa:" or "18th over mein haar maan kar TV band karne wale Indian fans 10 minute baad:"
 
     Return ONLY valid JSON:
     {{
       "is_meme_safe": true,
       "meme_top_caption": "1-2 punchy relatable Hinglish lines setting up the joke (max 20 words, ends with a colon ':')",
-      "news_mini_headline": "Short 5-8 word English news tag for the left news photo (e.g. GOLD HITS NEW ALL-TIME HIGH)",
-      "news_image_query": "Real news photo query for the left panel (e.g. gold jewellery India)",
-      "reaction_meme_query": "Popular clean Indian comedy reaction meme template query (e.g. 'Babu Rao Hera Pheri shocked meme' or 'Panchayat Binod meme' or 'Jethalal happy dance meme' or 'Mirzapur Kaleen Bhaiya reaction meme')",
+      "news_mini_headline": "Short 5-8 word English news tag for the left news photo",
+      "news_image_query": "Real news photo query for the top panel",
+      "reaction_meme_query": "Popular clean Indian comedy reaction meme template query (e.g. 'Babu Rao Hera Pheri shocked meme' or 'Panchayat Binod meme' or 'Jethalal happy dance meme')",
       "backup_reaction_query": "Hera Pheri comedy scene reaction",
       "fb_caption": "2 funny conversational Hinglish lines reacting to the news + a tag-a-friend call-to-action with emojis 😂👇 + 4 hashtags including #DesiMemes #NewzYatri"
     }}
@@ -737,9 +733,9 @@ def render_hinglish_meme_html(news_img_path, reaction_img_path, top_caption, min
 
 # ================= 5. MAIN AUTOMATION CYCLE =================
 def run_news_cycle():
-    now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30)))
+    now = datetime.datetime.now(IST)
     if not (ACTIVE_START_HOUR <= now.hour < ACTIVE_END_HOUR):
-        print(f"Outside active hours ({now.strftime('%I:%M %p')}). Sleeping...")
+        print(f"Outside active hours ({now.strftime('%I:%M %p')} IST). Sleeping...")
         return
 
     state = load_state()
@@ -819,7 +815,7 @@ def run_news_cycle():
     else:
         candidates = []
 
-    # 2. Hinglish News Meme Card (12 PM & 8 PM)
+    # 2. Hinglish News Meme Card
     if need_meme and candidates:
         for story in list(candidates):
             print(f"Checking Hinglish Meme candidate: {story['title']}")
@@ -828,7 +824,6 @@ def run_news_cycle():
                 state["posted_hashes"].append(story["hash"])
                 candidates.remove(story)
                 if not m_data.get("is_meme_safe"):
-                    print(f"Skipped unsafe/serious topic for meme: {story['title']}")
                     save_state(state)
                     continue
 
@@ -972,4 +967,3 @@ def run_news_cycle():
 if __name__ == "__main__":
     print(f"{BRAND_NAME} Cloud Cycle Started (IST)...")
     run_news_cycle()
-
